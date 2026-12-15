@@ -23,9 +23,20 @@ function isShopeeApiError(err: unknown): err is Error & { status: number; data: 
   return err instanceof Error && err.name === "ShopeeApiError" && "status" in err && "data" in err;
 }
 
+// Binary documents (shipping labels) must arrive whole: a cut base64 string is useless.
+const MAX_BINARY_CHARS = 8_000_000;
+
+function isBinary(value: unknown): boolean {
+  return typeof value === "object" && value !== null && (value as { binary?: unknown }).binary === true;
+}
+
 function text(value: unknown): CallToolResult {
-  let body = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  if (body.length > MAX_RESULT_CHARS) {
+  const binary = isBinary(value);
+  let body = typeof value === "string" ? value : JSON.stringify(value, null, binary ? 0 : 2);
+  if (binary && body.length > MAX_BINARY_CHARS) {
+    throw new Error(`Document is ${body.length} characters, above the ${MAX_BINARY_CHARS} limit; download fewer orders at once.`);
+  }
+  if (!binary && body.length > MAX_RESULT_CHARS) {
     body =
       body.slice(0, MAX_RESULT_CHARS) +
       `\n\n[truncated ${body.length - MAX_RESULT_CHARS} characters — narrow the request, e.g. smaller page_size]`;
